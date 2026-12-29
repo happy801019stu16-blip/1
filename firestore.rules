@@ -1,0 +1,66 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedGoogleUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function activeMember() {
+      return verifiedGoogleUser()
+        && exists(/databases/$(database)/documents/fireCheckMembers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/fireCheckMembers/$(request.auth.uid)).data.active == true;
+    }
+    function nullableNumber(v) { return v == null || v is number; }
+    function validRecord() {
+      let r = request.resource.data.record;
+      return request.resource.data.keys().hasAll(['ownerUid','ownerEmail','createdAt','record'])
+        && request.resource.data.keys().hasOnly(['ownerUid','ownerEmail','createdAt','record'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == request.auth.token.email
+        && request.resource.data.createdAt is int
+        && request.resource.data.createdAt > 0
+        && r is map
+        && r.keys().hasOnly(['案名','日期','原液讀值','混合液讀值','混合濃度','A容量','A空杯','A總重','A還原量','A淨重','A倍率','A目標','A還原比例','A判定','B容量','B空杯','B總重','B還原量','B淨重','B倍率','B目標','B還原比例','B判定'])
+        && r.keys().hasAll(['案名','日期','原液讀值','混合液讀值','混合濃度','A容量','A空杯','A總重','A還原量','A淨重','A倍率','A目標','A還原比例','B容量','B空杯','B總重','B還原量','B淨重','B倍率','B目標','B還原比例','A判定','B判定'])
+        && r['案名'] is string && r['案名'].size() <= 300
+        && r['日期'] is string && r['日期'].size() <= 30
+        && r['A判定'] is string && r['A判定'].size() <= 80
+        && r['B判定'] is string && r['B判定'].size() <= 80
+        && nullableNumber(r['原液讀值'])
+        && nullableNumber(r['混合液讀值'])
+        && nullableNumber(r['混合濃度'])
+        && nullableNumber(r['A容量'])
+        && nullableNumber(r['A空杯'])
+        && nullableNumber(r['A總重'])
+        && nullableNumber(r['A還原量'])
+        && nullableNumber(r['A淨重'])
+        && nullableNumber(r['A倍率'])
+        && nullableNumber(r['A目標'])
+        && nullableNumber(r['A還原比例'])
+        && nullableNumber(r['B容量'])
+        && nullableNumber(r['B空杯'])
+        && nullableNumber(r['B總重'])
+        && nullableNumber(r['B還原量'])
+        && nullableNumber(r['B淨重'])
+        && nullableNumber(r['B倍率'])
+        && nullableNumber(r['B目標'])
+        && nullableNumber(r['B還原比例']);
+    }
+    match /fireCheckMembers/{uid} {
+      allow get: if verifiedGoogleUser() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+    match /fireCheckRecords/{recordId} {
+      allow read: if activeMember();
+      allow create: if activeMember() && validRecord();
+      // Only an exact retry by the original author is permitted, not editing data.
+      allow update: if activeMember() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data == resource.data;
+      allow delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
